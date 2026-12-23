@@ -1,0 +1,1293 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Duerme o te castigará</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-void: #05060a;
+      --panel-bg: rgba(13, 15, 24, 0.86);
+      --accent-amber: #f59e0b;
+      --accent-crimson: #ef4444;
+      --accent-moon: #93c5fd;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      background: var(--bg-void);
+      color: #f3f4f6;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+
+    #gameContainer {
+      position: relative;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      touch-action: none;
+    }
+
+    #sceneCanvas, #fallbackCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* Viñeta y párpados al dormir */
+    #vignetteLayer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 12;
+      background: radial-gradient(circle at center, transparent 44%, rgba(0, 0, 0, 0.82) 100%);
+      transition: opacity 0.35s ease, background 0.35s ease;
+    }
+
+    #eyelidTop, #eyelidBottom {
+      position: absolute;
+      left: 0;
+      width: 100%;
+      height: 0%;
+      background: #020306;
+      z-index: 14;
+      pointer-events: none;
+      transition: height 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    #eyelidTop { top: 0; border-bottom: 1px solid rgba(255, 255, 255, 0.04); }
+    #eyelidBottom { bottom: 0; border-top: 1px solid rgba(255, 255, 255, 0.04); }
+
+    /* Jumpscare overlay */
+    #jumpscareOverlay {
+      position: absolute;
+      inset: 0;
+      z-index: 60;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: #050002;
+      overflow: hidden;
+    }
+
+    .shake-hard {
+      animation: jsShake 0.09s infinite;
+    }
+
+    @keyframes jsShake {
+      0% { transform: translate(-10px, 6px) scale(1.06); }
+      25% { transform: translate(11px, -8px) scale(1.1); }
+      50% { transform: translate(-9px, -7px) scale(1.04); }
+      75% { transform: translate(10px, 9px) scale(1.12); }
+      100% { transform: translate(0, 0) scale(1.07); }
+    }
+
+    @keyframes flashPulse {
+      0% { opacity: 0.95; }
+      100% { opacity: 0; }
+    }
+
+    .glass-panel {
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 18px;
+    }
+
+    /* Aviso suave en orientación vertical */
+    #portraitHint {
+      display: none;
+    }
+    @media (orientation: portrait) and (max-width: 900px) {
+      #portraitHint {
+        display: flex;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="gameContainer">
+    <canvas id="sceneCanvas"></canvas>
+    <canvas id="fallbackCanvas" class="hidden"></canvas>
+    <div id="vignetteLayer"></div>
+    <div id="eyelidTop"></div>
+    <div id="eyelidBottom"></div>
+
+    <!-- Aviso no bloqueante de orientación horizontal -->
+    <div id="portraitHint" class="fixed top-3 left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[11px] font-semibold items-center gap-2 pointer-events-none">
+      <span>↻</span>
+      <span>Gira el teléfono a horizontal para mejor inmersión</span>
+    </div>
+
+    <!-- Toast de eventos -->
+    <div id="toastBox" class="fixed top-14 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-2xl glass-panel text-xs font-semibold text-amber-200 opacity-0 -translate-y-2 transition-all duration-300 pointer-events-none"></div>
+
+    <!-- HUD en partida -->
+    <div id="hudBar" class="hidden fixed top-3 left-3 right-3 z-20 flex items-start justify-between gap-2 pointer-events-none">
+      <div class="glass-panel px-3.5 py-2 flex items-center gap-4 text-xs">
+        <div>
+          <div class="text-[10px] uppercase tracking-wider text-slate-400">Noche</div>
+          <div id="hudNight" class="font-black text-amber-300 text-sm">1</div>
+        </div>
+        <div>
+          <div class="text-[10px] uppercase tracking-wider text-slate-400">Dinero</div>
+          <div id="hudMoney" class="font-black text-emerald-300 text-sm">$0</div>
+        </div>
+        <div class="w-28 sm:w-36">
+          <div class="flex justify-between text-[10px] text-slate-400 mb-0.5">
+            <span>Nervios</span>
+            <span id="hudSanityText">100%</span>
+          </div>
+          <div class="h-2 rounded-full bg-white/10 overflow-hidden">
+            <div id="hudSanityBar" class="h-full bg-amber-400 transition-all duration-200" style="width:100%"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 pointer-events-auto">
+        <div id="sleepBadge" class="glass-panel px-3 py-2 text-xs font-bold text-sky-300 border-sky-400/30">
+          DESPIERTO
+        </div>
+        <div id="gamepadBadge" class="glass-panel px-2.5 py-2 text-[11px] font-semibold text-slate-400">
+          PAD OFF
+        </div>
+        <button id="btnHudUpgrades" type="button" class="glass-panel px-3 py-2 text-xs font-bold text-amber-200 hover:bg-white/10 active:scale-95">
+          Mejoras
+        </button>
+        <button id="btnHudPause" type="button" class="glass-panel px-3 py-2 text-xs font-bold text-white hover:bg-white/10 active:scale-95">
+          Pausa
+        </button>
+      </div>
+    </div>
+
+    <!-- Controles táctiles horizontales (móvil / Android) -->
+    <div id="touchControls" class="hidden fixed bottom-4 left-4 right-4 z-20 flex items-end justify-between pointer-events-none">
+      <div class="glass-panel px-3 py-2 text-[11px] text-slate-300 pointer-events-none">
+        Arrastra el cuarto para mirar
+      </div>
+      <button id="btnTouchSleep" type="button" class="pointer-events-auto px-6 py-4 rounded-2xl bg-sky-500/25 border-2 border-sky-300/70 text-sky-100 font-black text-sm tracking-wider shadow-lg active:scale-95">
+        DORMIR / ESCONDERSE
+      </button>
+    </div>
+
+    <!-- Menú Principal -->
+    <div id="mainMenu" class="fixed inset-0 z-30 flex items-center justify-center p-4 bg-gradient-to-r from-black/85 via-black/65 to-black/85">
+      <div class="w-full max-w-2xl glass-panel p-6 sm:p-7 grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
+        <div class="md:col-span-7 space-y-2.5">
+          <div class="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-400/35 text-amber-300 text-[11px] font-bold uppercase tracking-wider">
+            Terror 3D • Audio Espacial
+          </div>
+          <h1 class="text-3xl sm:text-4xl font-black tracking-tight text-white leading-tight">
+            Duerme o te castigará
+          </h1>
+          <p class="text-xs sm:text-sm text-slate-300 leading-relaxed">
+            No puedes salir de tu cuarto. Ella patrulla el pasillo largo sin avisar. Cuando abra la puerta, finge dormir bajo la cobija o enfrentarás el castigo.
+          </p>
+          <div class="pt-1 flex flex-wrap gap-2 text-[11px] text-slate-400">
+            <span class="px-2 py-1 rounded-lg bg-white/5">Mejor Noche: <strong id="menuBestNight" class="text-amber-300">1</strong></span>
+            <span class="px-2 py-1 rounded-lg bg-white/5">Dinero: <strong id="menuMoney" class="text-emerald-300">$0</strong></span>
+            <span class="px-2 py-1 rounded-lg bg-white/5">🎧 Usa audífonos</span>
+          </div>
+        </div>
+
+        <div class="md:col-span-5 flex flex-col gap-2">
+          <button id="btnContinueGame" type="button" class="hidden w-full py-3 rounded-xl bg-amber-400 text-slate-950 font-black text-sm uppercase tracking-wider hover:bg-amber-300 active:scale-95">
+            Continuar
+          </button>
+          <button id="btnNewGame" type="button" class="w-full py-3 rounded-xl bg-white/10 border border-amber-300/45 text-amber-200 font-extrabold text-sm uppercase tracking-wider hover:bg-white/15 active:scale-95">
+            Nueva Partida
+          </button>
+          <div class="grid grid-cols-2 gap-2">
+            <button id="btnMenuUpgrades" type="button" class="py-2.5 rounded-xl bg-white/5 border border-white/10 text-xs font-bold text-slate-200 hover:bg-white/10">
+              Mejoras
+            </button>
+            <button id="btnMenuSettings" type="button" class="py-2.5 rounded-xl bg-white/5 border border-white/10 text-xs font-bold text-slate-200 hover:bg-white/10">
+              Audio / Controles
+            </button>
+          </div>
+          <button id="btnMenuHowTo" type="button" class="w-full py-2.5 rounded-xl bg-white/5 border border-white/10 text-xs font-semibold text-slate-300 hover:bg-white/10">
+            Cómo Jugar
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal de Mejoras -->
+    <div id="upgradesModal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+      <div class="w-full max-w-3xl max-h-[86dvh] glass-panel p-5 flex flex-col gap-3">
+        <div class="flex items-center justify-between border-b border-white/10 pb-2.5">
+          <div>
+            <h2 class="text-lg font-black text-amber-300">Mejoras del Cuarto y de Ti</h2>
+            <p class="text-xs text-slate-400">Dinero disponible: <span id="upgMoney" class="text-emerald-300 font-bold">$0</span></p>
+          </div>
+          <button id="btnCloseUpgrades" type="button" class="px-3.5 py-1.5 rounded-xl bg-white/10 text-xs font-bold">Cerrar</button>
+        </div>
+        <div id="upgradesGrid" class="flex-1 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2.5 pr-1"></div>
+      </div>
+    </div>
+
+    <!-- Modal de Ajustes / Audio / Controles -->
+    <div id="settingsModal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+      <div class="w-full max-w-xl max-h-[88dvh] glass-panel p-5 flex flex-col gap-3.5 overflow-y-auto">
+        <div class="flex items-center justify-between border-b border-white/10 pb-2.5">
+          <h2 class="text-lg font-black text-white">Audio, Accesibilidad y Controles</h2>
+          <button id="btnCloseSettings" type="button" class="px-3.5 py-1.5 rounded-xl bg-white/10 text-xs font-bold">Cerrar</button>
+        </div>
+
+        <div class="space-y-3 text-xs">
+          <div>
+            <div class="flex justify-between text-slate-300 mb-1"><span>Volumen Maestro</span><span id="lblMaster">80%</span></div>
+            <input id="rngMaster" type="range" min="0" max="100" value="80" class="w-full accent-amber-400" />
+          </div>
+          <div>
+            <div class="flex justify-between text-slate-300 mb-1"><span>Música / Drone Ambiental</span><span id="lblMusic">45%</span></div>
+            <input id="rngMusic" type="range" min="0" max="100" value="45" class="w-full accent-amber-400" />
+          </div>
+          <div>
+            <div class="flex justify-between text-slate-300 mb-1"><span>SFX / Pasos Espaciales</span><span id="lblSfx">85%</span></div>
+            <input id="rngSfx" type="range" min="0" max="100" value="85" class="w-full accent-amber-400" />
+          </div>
+
+          <div class="flex items-center justify-between p-3 rounded-xl bg-white/5">
+            <span>Música ambiental activa</span>
+            <button id="btnToggleMusic" type="button" class="px-3 py-1 rounded-lg bg-amber-400/20 text-amber-200 font-bold">ON</button>
+          </div>
+          <div class="flex items-center justify-between p-3 rounded-xl bg-white/5">
+            <span>Reducir destello jumpscare (Accesibilidad)</span>
+            <button id="btnToggleFlash" type="button" class="px-3 py-1 rounded-lg bg-white/10 text-slate-200 font-bold">OFF</button>
+          </div>
+          <div class="flex items-center justify-between p-3 rounded-xl bg-white/5">
+            <span>Controles táctiles en pantalla</span>
+            <button id="btnToggleTouch" type="button" class="px-3 py-1 rounded-lg bg-amber-400/20 text-amber-200 font-bold">AUTO</button>
+          </div>
+        </div>
+
+        <div class="p-3 rounded-xl bg-black/40 border border-white/10 text-[11px] text-slate-300 space-y-1">
+          <div class="font-bold text-amber-200">Controles Activos</div>
+          <div>• <strong>Teclado:</strong> WASD / Flechas mirar • Espacio / Shift / E dormir • P / Esc pausa • M silencio</div>
+          <div>• <strong>Ratón:</strong> Arrastrar para mirar (o clic en escena para bloquear puntero)</div>
+          <div>• <strong>Táctil:</strong> Arrastrar para mirar + botón DORMIR / ESCONDERSE</div>
+          <div>• <strong>Gamepad:</strong> Sticks mirar • A / Gatillos dormir • Start pausa</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal Cómo Jugar -->
+    <div id="howToModal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+      <div class="w-full max-w-lg glass-panel p-5 space-y-3 text-xs text-slate-200">
+        <h2 class="text-lg font-black text-amber-300">Cómo Jugar</h2>
+        <p>1. Escucha el pasillo con audífonos: los pasos y la veladora cambian de lado estéreo conforme ella se acerca.</p>
+        <p>2. Cuando se acerque a la puerta, mantén presionado <strong>Dormir / Esconderse</strong> (Espacio, Shift, E, botón táctil o A/gatillo en mando).</p>
+        <p>3. Si te revisa dormido, cerrará la puerta y ganarás dinero. Si te ve despierto o moviéndote, recibirás el castigo.</p>
+        <p>4. Invierte en mejoras del cuarto y de ti para sobrevivir noches más largas.</p>
+        <button id="btnCloseHowTo" type="button" class="w-full py-2.5 rounded-xl bg-amber-400 text-slate-950 font-black">Entendido</button>
+      </div>
+    </div>
+
+    <!-- Pausa -->
+    <div id="pauseModal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+      <div class="w-full max-w-sm glass-panel p-5 space-y-2.5 text-center">
+        <h2 class="text-xl font-black text-white">Pausa</h2>
+        <button id="btnResume" type="button" class="w-full py-2.5 rounded-xl bg-amber-400 text-slate-950 font-black text-sm">Reanudar</button>
+        <button id="btnPauseUpgrades" type="button" class="w-full py-2.5 rounded-xl bg-white/10 text-sm font-bold">Mejoras</button>
+        <button id="btnPauseSettings" type="button" class="w-full py-2.5 rounded-xl bg-white/10 text-sm font-bold">Audio y Controles</button>
+        <button id="btnPauseHome" type="button" class="w-full py-2.5 rounded-xl bg-rose-500/20 border border-rose-400/40 text-rose-200 text-sm font-bold">Salir al Menú</button>
+      </div>
+    </div>
+
+    <!-- Game Over / Castigo -->
+    <div id="gameOverModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm">
+      <div class="w-full max-w-md glass-panel p-6 border-rose-500/50 text-center space-y-3">
+        <p class="text-[11px] uppercase tracking-[0.25em] text-rose-400 font-bold">Te encontró despierto</p>
+        <h2 class="text-2xl font-black text-white">Castigo de la Noche</h2>
+        <p id="gameOverReason" class="text-xs text-slate-300">Conservaste parte de tu dinero para mejorar tu cuarto.</p>
+        <div class="grid grid-cols-2 gap-2 text-xs">
+          <div class="p-3 rounded-xl bg-white/5">
+            <div class="text-slate-400">Noche alcanzada</div>
+            <div id="goNight" class="text-lg font-black text-amber-300">1</div>
+          </div>
+          <div class="p-3 rounded-xl bg-white/5">
+            <div class="text-slate-400">Dinero actual</div>
+            <div id="goMoney" class="text-lg font-black text-emerald-300">$0</div>
+          </div>
+        </div>
+        <div class="flex gap-2 pt-1">
+          <button id="btnRetryNight" type="button" class="flex-1 py-3 rounded-xl bg-amber-400 text-slate-950 font-black text-xs uppercase">Reintentar Noche</button>
+          <button id="btnGoUpgrades" type="button" class="flex-1 py-3 rounded-xl bg-white/10 text-white font-bold text-xs uppercase">Mejoras</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Overlay de Jumpscare procedural -->
+    <div id="jumpscareOverlay">
+      <div id="jumpscareFlash" class="absolute inset-0 bg-white pointer-events-none"></div>
+      <canvas id="jumpscareCanvas" width="640" height="360" class="w-full h-full object-cover shake-hard"></canvas>
+    </div>
+  </div>
+
+  <!-- Three.js CDN con respaldo limpio -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" onerror="window.__THREE_FAILED__ = true;"></script>
+  <script>
+    (() => {
+      "use strict";
+
+      const STORAGE_KEY = "duerme_o_te_castigara_save_v1";
+
+      // =====================================================================
+      // 1. DEFINICIÓN DE MEJORAS (CUARTO + PROPIO)
+      // =====================================================================
+      const UPGRADES = [
+        { id: "blanket", group: "Cuarto", name: "Cobija Térmica Gruesa", desc: "Reduce visibilidad al dormir y protege nervios.", baseCost: 60, growth: 1.55, maxLv: 6 },
+        { id: "latch", group: "Cuarto", name: "Bisagras Silenciadas", desc: "Alarga el aviso antes de que abra la puerta.", baseCost: 90, growth: 1.6, maxLv: 6 },
+        { id: "veladora", group: "Cuarto", name: "Veladora Protectora", desc: "Calma el pasillo y da +15% de pago por ronda.", baseCost: 120, growth: 1.62, maxLv: 6 },
+        { id: "nightlight", group: "Cuarto", name: "Lámpara de Estrellas", desc: "Estabiliza la cordura mientras esperas.", baseCost: 80, growth: 1.5, maxLv: 6 },
+        { id: "breathing", group: "Propio", name: "Respiración Contenida", desc: "Menos ruido y transición más rápida a dormir.", baseCost: 75, growth: 1.55, maxLv: 6 },
+        { id: "nerves", group: "Propio", name: "Sangre Fría", desc: "Menor drenaje de nervios y +20% recompensa.", baseCost: 110, growth: 1.6, maxLv: 6 }
+      ];
+
+      function createDefaultSave() {
+        return {
+          night: 1,
+          bestNight: 1,
+          money: 0,
+          upgrades: { blanket: 0, latch: 0, veladora: 0, nightlight: 0, breathing: 0, nerves: 0 },
+          settings: {
+            master: 0.8,
+            music: 0.45,
+            sfx: 0.85,
+            musicEnabled: true,
+            reduceFlash: false,
+            touchMode: "auto"
+          }
+        };
+      }
+
+      let save = loadSave();
+      function loadSave() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return createDefaultSave();
+          const parsed = JSON.parse(raw);
+          const def = createDefaultSave();
+          return {
+            ...def,
+            ...parsed,
+            upgrades: { ...def.upgrades, ...(parsed.upgrades || {}) },
+            settings: { ...def.settings, ...(parsed.settings || {}) }
+          };
+        } catch (_) {
+          return createDefaultSave();
+        }
+      }
+
+      function persistSave() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(save));
+        } catch (_) {}
+      }
+
+      function getUpgradeCost(upg) {
+        const lv = save.upgrades[upg.id] || 0;
+        return Math.round(upg.baseCost * Math.pow(upg.growth, lv));
+      }
+
+      function lv(id) {
+        return save.upgrades[id] || 0;
+      }
+
+      // =====================================================================
+      // 2. AUDIO ESPACIAL / BINAURAL (WEB AUDIO API)
+      // =====================================================================
+      const AudioSys = (() => {
+        let ctx = null;
+        let masterGain = null;
+        let musicGain = null;
+        let sfxGain = null;
+        let droneOsc1 = null;
+        let droneOsc2 = null;
+        let droneFilter = null;
+        let heartTimer = 0;
+
+        function unlock() {
+          try {
+            if (!ctx) {
+              const AudioCtx = window.AudioContext || window.webkitAudioContext;
+              ctx = new AudioCtx();
+              masterGain = ctx.createGain();
+              musicGain = ctx.createGain();
+              sfxGain = ctx.createGain();
+
+              musicGain.connect(masterGain);
+              sfxGain.connect(masterGain);
+              masterGain.connect(ctx.destination);
+
+              setupDrone();
+            }
+            if (ctx.state === "suspended") ctx.resume();
+            applyVolumes();
+          } catch (_) {}
+        }
+
+        function setupDrone() {
+          droneFilter = ctx.createBiquadFilter();
+          droneFilter.type = "lowpass";
+          droneFilter.frequency.value = 180;
+
+          droneOsc1 = ctx.createOscillator();
+          droneOsc1.type = "sawtooth";
+          droneOsc1.frequency.value = 55;
+
+          droneOsc2 = ctx.createOscillator();
+          droneOsc2.type = "triangle";
+          droneOsc2.frequency.value = 82.4;
+
+          const dGain = ctx.createGain();
+          dGain.gain.value = 0.16;
+
+          droneOsc1.connect(droneFilter);
+          droneOsc2.connect(droneFilter);
+          droneFilter.connect(dGain);
+          dGain.connect(musicGain);
+
+          droneOsc1.start();
+          droneOsc2.start();
+        }
+
+        function applyVolumes() {
+          if (!ctx) return;
+          const s = save.settings;
+          masterGain.gain.setTargetAtTime(s.master, ctx.currentTime, 0.05);
+          musicGain.gain.setTargetAtTime(s.musicEnabled ? s.music : 0, ctx.currentTime, 0.05);
+          sfxGain.gain.setTargetAtTime(s.sfx, ctx.currentTime, 0.05);
+        }
+
+        function makePanner(pan = 0) {
+          if (!ctx) return null;
+          if (ctx.createStereoPanner) {
+            const p = ctx.createStereoPanner();
+            p.pan.value = Math.max(-1, Math.min(1, pan));
+            p.connect(sfxGain);
+            return p;
+          }
+          return sfxGain;
+        }
+
+        function playFootstep(pan = 0, proximity = 0.5) {
+          if (!ctx || ctx.state !== "running") return;
+          const now = ctx.currentTime;
+          const out = makePanner(pan);
+
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(95 + proximity * 45, now);
+          osc.frequency.exponentialRampToValueAtTime(34, now + 0.14);
+
+          const amp = (0.14 + proximity * 0.28) * (1 - lv("latch") * 0.05);
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(amp, now + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+
+          osc.connect(gain);
+          gain.connect(out);
+          osc.start(now);
+          osc.stop(now + 0.17);
+        }
+
+        function playDoorCreak(opening = true) {
+          if (!ctx || ctx.state !== "running") return;
+          const now = ctx.currentTime;
+          const out = makePanner(0.35);
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = "sawtooth";
+          osc.frequency.setValueAtTime(opening ? 140 : 210, now);
+          osc.frequency.linearRampToValueAtTime(opening ? 250 : 115, now + 0.45);
+
+          const filter = ctx.createBiquadFilter();
+          filter.type = "bandpass";
+          filter.frequency.value = 620;
+
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.11, now + 0.08);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.52);
+
+          osc.connect(filter);
+          filter.connect(gain);
+          gain.connect(out);
+          osc.start(now);
+          osc.stop(now + 0.55);
+        }
+
+        function playReward() {
+          if (!ctx || ctx.state !== "running") return;
+          const now = ctx.currentTime;
+          [523.25, 659.25, 783.99].forEach((freq, i) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = "triangle";
+            osc.frequency.setValueAtTime(freq, now + i * 0.08);
+            gain.gain.setValueAtTime(0.001, now + i * 0.08);
+            gain.gain.linearRampToValueAtTime(0.14, now + i * 0.08 + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.08 + 0.35);
+            osc.connect(gain);
+            gain.connect(sfxGain);
+            osc.start(now + i * 0.08);
+            osc.stop(now + i * 0.08 + 0.38);
+          });
+        }
+
+        function playJumpscare() {
+          if (!ctx || ctx.state !== "running") return;
+          const now = ctx.currentTime;
+          const bufferSize = ctx.sampleRate * 0.85;
+          const noiseBuf = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+          const data = noiseBuf.getChannelData(0);
+          for (let i = 0; i < bufferSize; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.35));
+
+          const noise = ctx.createBufferSource();
+          noise.buffer = noiseBuf;
+
+          const nGain = ctx.createGain();
+          nGain.gain.setValueAtTime(0.65, now);
+          nGain.gain.exponentialRampToValueAtTime(0.01, now + 0.85);
+          noise.connect(nGain).connect(sfxGain);
+          noise.start(now);
+
+          [110, 440, 885, 1320].forEach((f) => {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = "sawtooth";
+            osc.frequency.setValueAtTime(f, now);
+            osc.frequency.exponentialRampToValueAtTime(f * 0.45, now + 0.7);
+            g.gain.setValueAtTime(0.22, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
+            osc.connect(g).connect(sfxGain);
+            osc.start(now);
+            osc.stop(now + 0.75);
+          });
+        }
+
+        function tickHeartbeat(dt, tension) {
+          if (!ctx || ctx.state !== "running" || tension < 0.25) return;
+          const interval = Math.max(0.34, 1.05 - tension * 0.65);
+          heartTimer += dt;
+          if (heartTimer >= interval) {
+            heartTimer = 0;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = "sine";
+            osc.frequency.setValueAtTime(62, now);
+            osc.frequency.exponentialRampToValueAtTime(28, now + 0.14);
+            g.gain.setValueAtTime(0.001, now);
+            g.gain.linearRampToValueAtTime(0.16 * tension, now + 0.02);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+            osc.connect(g).connect(sfxGain);
+            osc.start(now);
+            osc.stop(now + 0.2);
+          }
+        }
+
+        return { unlock, applyVolumes, playFootstep, playDoorCreak, playReward, playJumpscare, tickHeartbeat };
+      })();
+
+      // =====================================================================
+      // 3. ESCENA 3D (THREE.JS + FALLBACK 2D)
+      // =====================================================================
+      const sceneCanvas = document.getElementById("sceneCanvas");
+      const fallbackCanvas = document.getElementById("fallbackCanvas");
+      let useThree = false;
+      let renderer, scene, camera, doorPivot, motherGroup, blanketMesh, veladoraLight, doorLight;
+
+      function init3D() {
+        try {
+          if (window.__THREE_FAILED__ || !window.THREE) throw new Error("Three offline");
+          renderer = new THREE.WebGLRenderer({ canvas: sceneCanvas, antialias: true, powerPreference: "high-performance" });
+          renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+          renderer.setSize(window.innerWidth, window.innerHeight);
+          renderer.shadowMap.enabled = true;
+
+          scene = new THREE.Scene();
+          scene.background = new THREE.Color(0x06070c);
+          scene.fog = new THREE.FogExp2(0x06070c, 0.065);
+
+          camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 45);
+          camera.position.set(-1.3, 1.45, 2.2);
+
+          // Iluminación del cuarto infantil oscuro
+          const ambient = new THREE.AmbientLight(0x28324a, 0.75);
+          scene.add(ambient);
+
+          const moonLight = new THREE.DirectionalLight(0x7aa2f7, 0.65);
+          moonLight.position.set(-4, 5, 2);
+          scene.add(moonLight);
+
+          // Veladora mexicana cálida en la mesita
+          veladoraLight = new THREE.PointLight(0xff9e3d, 1.6, 7);
+          veladoraLight.position.set(-2.3, 1.05, 0.3);
+          scene.add(veladoraLight);
+
+          // Piso, paredes y techo
+          const roomMat = new THREE.MeshStandardMaterial({ color: 0x161926, roughness: 0.9 });
+          const floor = new THREE.Mesh(new THREE.BoxGeometry(7, 0.2, 7), roomMat);
+          floor.position.set(0, -0.1, 0);
+          floor.receiveShadow = true;
+          scene.add(floor);
+
+          const backWall = new THREE.Mesh(new THREE.BoxGeometry(7, 3.6, 0.2), roomMat);
+          backWall.position.set(0, 1.7, -3.4);
+          scene.add(backWall);
+
+          const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3.6, 7), roomMat);
+          leftWall.position.set(-3.4, 1.7, 0);
+          scene.add(leftWall);
+
+          const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3.6, 7), roomMat);
+          rightWall.position.set(3.4, 1.7, 0);
+          scene.add(rightWall);
+
+          // Cama del niño + cobija animada
+          const bedFrame = new THREE.Mesh(
+            new THREE.BoxGeometry(1.75, 0.55, 2.6),
+            new THREE.MeshStandardMaterial({ color: 0x3b2a22, roughness: 0.8 })
+          );
+          bedFrame.position.set(-1.35, 0.28, 1.2);
+          scene.add(bedFrame);
+
+          blanketMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(1.65, 0.22, 1.85),
+            new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.85 })
+          );
+          blanketMesh.position.set(-1.35, 0.68, 1.45);
+          scene.add(blanketMesh);
+
+          // Cubos infantiles y peluche estilizado
+          const toyColors = [0xf59e0b, 0xef4444, 0x10b981];
+          toyColors.forEach((col, i) => {
+            const cube = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.26, 0.26), new THREE.MeshStandardMaterial({ color: col }));
+            cube.position.set(1.2 + i * 0.34, 0.13, 1.8);
+            scene.add(cube);
+          });
+
+          // Puerta con pivote en el muro trasero
+          doorPivot = new THREE.Group();
+          doorPivot.position.set(1.15, 0, -3.28);
+          const doorMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(1.15, 2.35, 0.12),
+            new THREE.MeshStandardMaterial({ color: 0x2b1d16, roughness: 0.75 })
+          );
+          doorMesh.position.set(0.575, 1.175, 0);
+          doorPivot.add(doorMesh);
+          scene.add(doorPivot);
+
+          // Luz del pasillo largo
+          doorLight = new THREE.PointLight(0xffb86c, 0.3, 14);
+          doorLight.position.set(1.7, 1.9, -4.4);
+          scene.add(doorLight);
+
+          // Pasillo largo extendido
+          const hallFloor = new THREE.Mesh(
+            new THREE.BoxGeometry(2.4, 0.2, 14),
+            new THREE.MeshStandardMaterial({ color: 0x0d0f17, roughness: 0.95 })
+          );
+          hallFloor.position.set(1.7, -0.1, -10);
+          scene.add(hallFloor);
+
+          // Silueta de la madre (fusión terror japonés + rebozo/veladora mexicano)
+          motherGroup = new THREE.Group();
+          const robe = new THREE.Mesh(
+            new THREE.ConeGeometry(0.68, 2.1, 14),
+            new THREE.MeshStandardMaterial({ color: 0x111218, roughness: 0.9 })
+          );
+          robe.position.y = 1.05;
+          motherGroup.add(robe);
+
+          const shawl = new THREE.Mesh(
+            new THREE.TorusGeometry(0.36, 0.12, 8, 16),
+            new THREE.MeshStandardMaterial({ color: 0x2a141c, roughness: 0.85 })
+          );
+          shawl.rotation.x = Math.PI / 2;
+          shawl.position.y = 1.72;
+          motherGroup.add(shawl);
+
+          const head = new THREE.Mesh(
+            new THREE.SphereGeometry(0.26, 14, 14),
+            new THREE.MeshStandardMaterial({ color: 0xd8d6dc, roughness: 0.65 })
+          );
+          head.position.y = 2.08;
+          motherGroup.add(head);
+
+          const hair = new THREE.Mesh(
+            new THREE.ConeGeometry(0.32, 0.95, 10),
+            new THREE.MeshStandardMaterial({ color: 0x060608, roughness: 0.95 })
+          );
+          hair.position.set(0, 1.85, 0.12);
+          hair.rotation.x = -0.25;
+          motherGroup.add(hair);
+
+          const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff4d6d });
+          const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 8), eyeMat);
+          const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 8), eyeMat);
+          eyeL.position.set(-0.08, 2.11, -0.23);
+          eyeR.position.set(0.08, 2.11, -0.23);
+          motherGroup.add(eyeL, eyeR);
+
+          motherGroup.position.set(1.7, 0, -14.5);
+          scene.add(motherGroup);
+
+          useThree = true;
+        } catch (_) {
+          useThree = false;
+          sceneCanvas.classList.add("hidden");
+          fallbackCanvas.classList.remove("hidden");
+        }
+      }
+
+      // =====================================================================
+      // 4. ESTADO DEL JUEGO Y BUCLE PRINCIPAL
+      // =====================================================================
+      const game = {
+        running: false,
+        paused: false,
+        gameOver: false,
+        phase: "patrol", // patrol | approaching | checking | leaving
+        phaseTimer: 0,
+        patrolDuration: 11,
+        motherPos: 0, // 0 = lejos en pasillo, 1 = puerta
+        doorOpenAmt: 0,
+        isSleeping: false,
+        sleepBlend: 0,
+        sanity: 100,
+        checksSurvived: 0,
+        yaw: 0.18,
+        pitch: -0.05,
+        velYaw: 0,
+        velPitch: 0,
+        lastTime: performance.now(),
+        stepAccum: 0,
+        keys: {},
+        touchSleepHeld: false,
+        draggingLook: false,
+        lastPointerX: 0,
+        lastPointerY: 0,
+        gamepadConnected: false,
+        prevStartPressed: false
+      };
+
+      function showToast(msg) {
+        const el = document.getElementById("toastBox");
+        el.textContent = msg;
+        el.classList.remove("opacity-0", "-translate-y-2");
+        el.classList.add("opacity-100", "translate-y-0");
+        clearTimeout(showToast._t);
+        showToast._t = setTimeout(() => {
+          el.classList.remove("opacity-100", "translate-y-0");
+          el.classList.add("opacity-0", "-translate-y-2");
+        }, 2400);
+      }
+
+      function startNight(resetMoney = false) {
+        AudioSys.unlock();
+        if (resetMoney) {
+          save.money = 0;
+          save.night = 1;
+          save.upgrades = { blanket: 0, latch: 0, veladora: 0, nightlight: 0, breathing: 0, nerves: 0 };
+          persistSave();
+        }
+        game.running = true;
+        game.paused = false;
+        game.gameOver = false;
+        game.phase = "patrol";
+        game.checksSurvived = 0;
+        game.sanity = 100;
+        game.motherPos = 0;
+        game.doorOpenAmt = 0;
+        game.patrolDuration = Math.max(5.5, 11.5 - save.night * 0.7 + lv("latch") * 0.9);
+        game.phaseTimer = game.patrolDuration;
+
+        hideAllModals();
+        document.getElementById("mainMenu").classList.add("hidden");
+        document.getElementById("hudBar").classList.remove("hidden");
+        updateTouchVisibility();
+        updateHud();
+        showToast(`Noche ${save.night} — No te dejen ver despierto.`);
+      }
+
+      function hideAllModals() {
+        ["upgradesModal", "settingsModal", "howToModal", "pauseModal", "gameOverModal"].forEach((id) => {
+          document.getElementById(id).classList.add("hidden");
+        });
+      }
+
+      function setPaused(val) {
+        if (!game.running || game.gameOver) return;
+        game.paused = val;
+        document.getElementById("pauseModal").classList.toggle("hidden", !val);
+        if (val && document.pointerLockElement) document.exitPointerLock();
+      }
+
+      function triggerJumpscare(reason) {
+        game.gameOver = true;
+        game.running = false;
+        if (document.pointerLockElement) document.exitPointerLock();
+
+        AudioSys.playJumpscare();
+        const overlay = document.getElementById("jumpscareOverlay");
+        const flash = document.getElementById("jumpscareFlash");
+        const jCanvas = document.getElementById("jumpscareCanvas");
+        const jCtx = jCanvas.getContext("2d");
+
+        // Dibujar rostro procedural de terror japonés/mexicano
+        jCtx.fillStyle = "#080104";
+        jCtx.fillRect(0, 0, jCanvas.width, jCanvas.height);
+        jCtx.fillStyle = "#e5e1ea";
+        jCtx.beginPath();
+        jCtx.ellipse(320, 185, 92, 122, 0, 0, Math.PI * 2);
+        jCtx.fill();
+        // Cabello largo
+        jCtx.fillStyle = "#040406";
+        jCtx.fillRect(195, 55, 250, 105);
+        jCtx.fillRect(195, 120, 48, 220);
+        jCtx.fillRect(397, 120, 48, 220);
+        // Ojos y boca
+        jCtx.fillStyle = "#120007";
+        jCtx.beginPath();
+        jCtx.ellipse(285, 175, 22, 13, -0.15, 0, Math.PI * 2);
+        jCtx.ellipse(355, 175, 22, 13, 0.15, 0, Math.PI * 2);
+        jCtx.fill();
+        jCtx.fillStyle = "#ff2a55";
+        jCtx.fillRect(280, 172, 10, 6);
+        jCtx.fillRect(350, 172, 10, 6);
+        jCtx.fillStyle = "#090002";
+        jCtx.beginPath();
+        jCtx.ellipse(320, 245, 36, 48, 0, 0, Math.PI * 2);
+        jCtx.fill();
+
+        overlay.style.display = "flex";
+        flash.style.opacity = save.settings.reduceFlash ? "0.22" : "0.95";
+        flash.style.animation = "flashPulse 0.45s ease-out forwards";
+
+        setTimeout(() => {
+          overlay.style.display = "none";
+          document.getElementById("gameOverReason").textContent = reason;
+          document.getElementById("goNight").textContent = save.night;
+          document.getElementById("goMoney").textContent = "$" + save.money;
+          document.getElementById("gameOverModal").classList.remove("hidden");
+        }, 950);
+      }
+
+      function completeCheck() {
+        const reward = Math.round((45 + save.night * 22) * (1 + lv("veladora") * 0.15 + lv("nerves") * 0.2));
+        save.money += reward;
+        game.checksSurvived++;
+        game.sanity = Math.min(100, game.sanity + 12);
+
+        if (game.checksSurvived >= 3 + Math.min(3, save.night)) {
+          save.night++;
+          save.bestNight = Math.max(save.bestNight, save.night);
+          game.checksSurvived = 0;
+          showToast(`¡Sobreviviste la noche! +$${reward} • Noche ${save.night}`);
+        } else {
+          showToast(`Cerró la puerta. +$${reward}`);
+        }
+        persistSave();
+        updateHud();
+      }
+
+      // =====================================================================
+      // 5. UI DE MEJORAS, AJUSTES Y HUD
+      // =====================================================================
+      function renderUpgrades() {
+        const grid = document.getElementById("upgradesGrid");
+        document.getElementById("upgMoney").textContent = "$" + save.money;
+        grid.innerHTML = "";
+        for (const u of UPGRADES) {
+          const curLv = lv(u.id);
+          const maxed = curLv >= u.maxLv;
+          const cost = getUpgradeCost(u);
+          const canBuy = !maxed && save.money >= cost;
+
+          const card = document.createElement("div");
+          card.className = "p-3.5 rounded-2xl bg-white/5 border border-white/10 flex flex-col justify-between gap-2";
+          card.innerHTML = `
+            <div>
+              <div class="flex items-center justify-between">
+                <span class="text-[10px] uppercase tracking-wider text-amber-300 font-bold">${u.group}</span>
+                <span class="text-[11px] font-mono text-slate-400">Nv.${curLv}/${u.maxLv}</span>
+              </div>
+              <div class="text-sm font-bold text-white mt-0.5">${u.name}</div>
+              <p class="text-[11px] text-slate-400">${u.desc}</p>
+            </div>
+            <button type="button" ${!canBuy ? "disabled" : ""} class="w-full py-2 rounded-xl text-xs font-black ${
+              maxed ? "bg-emerald-500/20 text-emerald-300" : canBuy ? "bg-amber-400 text-slate-950 active:scale-95" : "bg-white/5 text-slate-500"
+            }">
+              ${maxed ? "MÁXIMO" : "Mejorar ($" + cost + ")"}
+            </button>
+          `;
+          card.querySelector("button").addEventListener("click", () => {
+            if (maxed || save.money < cost) return;
+            save.money -= cost;
+            save.upgrades[u.id] = curLv + 1;
+            persistSave();
+            renderUpgrades();
+            updateHud();
+            showToast(`${u.name} mejorado.`);
+          });
+          grid.appendChild(card);
+        }
+      }
+
+      function updateHud() {
+        document.getElementById("hudNight").textContent = save.night;
+        document.getElementById("hudMoney").textContent = "$" + save.money;
+        document.getElementById("menuBestNight").textContent = save.bestNight;
+        document.getElementById("menuMoney").textContent = "$" + save.money;
+        document.getElementById("btnContinueGame").classList.toggle("hidden", save.money === 0 && save.night === 1);
+
+        const sPct = Math.max(0, Math.min(100, Math.round(game.sanity)));
+        document.getElementById("hudSanityText").textContent = sPct + "%";
+        document.getElementById("hudSanityBar").style.width = sPct + "%";
+
+        const badge = document.getElementById("sleepBadge");
+        if (game.isSleeping) {
+          badge.textContent = "DURMIENDO";
+          badge.className = "glass-panel px-3 py-2 text-xs font-bold text-emerald-300 border-emerald-400/40";
+        } else {
+          badge.textContent = "DESPIERTO";
+          badge.className = "glass-panel px-3 py-2 text-xs font-bold text-amber-300 border-amber-400/40";
+        }
+      }
+
+      function updateTouchVisibility() {
+        const mode = save.settings.touchMode;
+        const isTouchDevice = "ontouchstart" in window || navigator.maxTouchPoints > 0;
+        const show = game.running && !game.paused && (mode === "on" || (mode === "auto" && isTouchDevice));
+        document.getElementById("touchControls").classList.toggle("hidden", !show);
+      }
+
+      function syncSettingsUI() {
+        const s = save.settings;
+        document.getElementById("rngMaster").value = Math.round(s.master * 100);
+        document.getElementById("rngMusic").value = Math.round(s.music * 100);
+        document.getElementById("rngSfx").value = Math.round(s.sfx * 100);
+        document.getElementById("lblMaster").textContent = Math.round(s.master * 100) + "%";
+        document.getElementById("lblMusic").textContent = Math.round(s.music * 100) + "%";
+        document.getElementById("lblSfx").textContent = Math.round(s.sfx * 100) + "%";
+        document.getElementById("btnToggleMusic").textContent = s.musicEnabled ? "ON" : "OFF";
+        document.getElementById("btnToggleFlash").textContent = s.reduceFlash ? "ON" : "OFF";
+        document.getElementById("btnToggleTouch").textContent = s.touchMode.toUpperCase();
+      }
+
+      // =====================================================================
+      // 6. CONTROLES (TECLADO, RATÓN, TÁCTIL, GAMEPAD)
+      // =====================================================================
+      function bindInputs() {
+        window.addEventListener("keydown", (e) => {
+          game.keys[e.code] = true;
+          if (e.code === "KeyM") {
+            save.settings.musicEnabled = !save.settings.musicEnabled;
+            AudioSys.applyVolumes();
+            syncSettingsUI();
+            persistSave();
+          }
+          if (e.code === "Escape" || e.code === "KeyP") {
+            if (game.running) setPaused(!game.paused);
+          }
+        });
+        window.addEventListener("keyup", (e) => {
+          game.keys[e.code] = false;
+        });
+
+        sceneCanvas.addEventListener("pointerdown", (e) => {
+          AudioSys.unlock();
+          if (!game.running || game.paused) return;
+          game.draggingLook = true;
+          game.lastPointerX = e.clientX;
+          game.lastPointerY = e.clientY;
+        });
+        window.addEventListener("pointermove", (e) => {
+          if (!game.draggingLook || !game.running || game.paused) return;
+          const dx = e.clientX - game.lastPointerX;
+          const dy = e.clientY - game.lastPointerY;
+          game.lastPointerX = e.clientX;
+          game.lastPointerY = e.clientY;
+          game.yaw -= dx * 0.0042;
+          game.pitch = Math.max(-0.35, Math.min(0.32, game.pitch - dy * 0.0035));
+        });
+        window.addEventListener("pointerup", () => { game.draggingLook = false; });
+
+        const touchBtn = document.getElementById("btnTouchSleep");
+        ["pointerdown", "touchstart"].forEach((ev) => {
+          touchBtn.addEventListener(ev, (e) => { e.preventDefault(); AudioSys.unlock(); game.touchSleepHeld = true; });
+        });
+        ["pointerup", "pointercancel", "touchend"].forEach((ev) => {
+          touchBtn.addEventListener(ev, () => { game.touchSleepHeld = false; });
+        });
+
+        // Botones de menús
+        document.getElementById("btnContinueGame").addEventListener("click", () => startNight(false));
+        document.getElementById("btnNewGame").addEventListener("click", () => startNight(true));
+        document.getElementById("btnRetryNight").addEventListener("click", () => startNight(false));
+        document.getElementById("btnGoUpgrades").addEventListener("click", () => { renderUpgrades(); document.getElementById("upgradesModal").classList.remove("hidden"); });
+
+        document.getElementById("btnHudUpgrades").addEventListener("click", () => { setPaused(true); renderUpgrades(); document.getElementById("upgradesModal").classList.remove("hidden"); });
+        document.getElementById("btnMenuUpgrades").addEventListener("click", () => { renderUpgrades(); document.getElementById("upgradesModal").classList.remove("hidden"); });
+        document.getElementById("btnPauseUpgrades").addEventListener("click", () => { renderUpgrades(); document.getElementById("upgradesModal").classList.remove("hidden"); });
+        document.getElementById("btnCloseUpgrades").addEventListener("click", () => { document.getElementById("upgradesModal").classList.add("hidden"); updateHud(); });
+
+        document.getElementById("btnMenuSettings").addEventListener("click", () => { syncSettingsUI(); document.getElementById("settingsModal").classList.remove("hidden"); });
+        document.getElementById("btnPauseSettings").addEventListener("click", () => { syncSettingsUI(); document.getElementById("settingsModal").classList.remove("hidden"); });
+        document.getElementById("btnCloseSettings").addEventListener("click", () => { document.getElementById("settingsModal").classList.add("hidden"); updateTouchVisibility(); persistSave(); });
+
+        document.getElementById("btnMenuHowTo").addEventListener("click", () => document.getElementById("howToModal").classList.remove("hidden"));
+        document.getElementById("btnCloseHowTo").addEventListener("click", () => document.getElementById("howToModal").classList.add("hidden"));
+
+        document.getElementById("btnHudPause").addEventListener("click", () => setPaused(true));
+        document.getElementById("btnResume").addEventListener("click", () => setPaused(false));
+        document.getElementById("btnPauseHome").addEventListener("click", () => {
+          game.running = false;
+          game.paused = false;
+          hideAllModals();
+          document.getElementById("hudBar").classList.add("hidden");
+          document.getElementById("touchControls").classList.add("hidden");
+          document.getElementById("mainMenu").classList.remove("hidden");
+          updateHud();
+        });
+
+        // Ajustes
+        const bindSlider = (id, key, lblId) => {
+          document.getElementById(id).addEventListener("input", (e) => {
+            const v = Number(e.target.value) / 100;
+            save.settings[key] = v;
+            document.getElementById(lblId).textContent = e.target.value + "%";
+            AudioSys.applyVolumes();
+            persistSave();
+          });
+        };
+        bindSlider("rngMaster", "master", "lblMaster");
+        bindSlider("rngMusic", "music", "lblMusic");
+        bindSlider("rngSfx", "sfx", "lblSfx");
+
+        document.getElementById("btnToggleMusic").addEventListener("click", () => {
+          save.settings.musicEnabled = !save.settings.musicEnabled;
+          AudioSys.applyVolumes();
+          syncSettingsUI();
+          persistSave();
+        });
+        document.getElementById("btnToggleFlash").addEventListener("click", () => {
+          save.settings.reduceFlash = !save.settings.reduceFlash;
+          syncSettingsUI();
+          persistSave();
+        });
+        document.getElementById("btnToggleTouch").addEventListener("click", () => {
+          const order = ["auto", "on", "off"];
+          save.settings.touchMode = order[(order.indexOf(save.settings.touchMode) + 1) % order.length];
+          syncSettingsUI();
+          updateTouchVisibility();
+          persistSave();
+        });
+
+        window.addEventListener("resize", () => {
+          if (useThree && renderer && camera) {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+          }
+          fallbackCanvas.width = window.innerWidth;
+          fallbackCanvas.height = window.innerHeight;
+        });
+      }
+
+      function pollGamepad(dt) {
+        const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+        const pad = pads && pads[0];
+        const badge = document.getElementById("gamepadBadge");
+        if (!pad) {
+          game.gamepadConnected = false;
+          badge.textContent = "PAD OFF";
+          return false;
+        }
+        game.gamepadConnected = true;
+        badge.textContent = "PAD ON";
+
+        const lx = Math.abs(pad.axes[0]) > 0.2 ? pad.axes[0] : 0;
+        const rx = Math.abs(pad.axes[2] || 0) > 0.2 ? pad.axes[2] : 0;
+        const ry = Math.abs(pad.axes[3] || 0) > 0.2 ? pad.axes[3] : 0;
+        game.yaw -= (lx + rx) * 1.6 * dt;
+        game.pitch = Math.max(-0.35, Math.min(0.32, game.pitch - ry * 1.1 * dt));
+
+        const startPressed = Boolean(pad.buttons[9] && pad.buttons[9].pressed);
+        if (startPressed && !game.prevStartPressed && game.running) setPaused(!game.paused);
+        game.prevStartPressed = startPressed;
+
+        const sleepBtn = Boolean(
+          (pad.buttons[0] && pad.buttons[0].pressed) ||
+          (pad.buttons[6] && pad.buttons[6].value > 0.4) ||
+          (pad.buttons[7] && pad.buttons[7].value > 0.4)
+        );
+        return sleepBtn;
+      }
+
+      // =====================================================================
+      // 7. LOOP PRINCIPAL
+      // =====================================================================
+      function loop(now) {
+        const dt = Math.min(0.08, (now - game.lastTime) / 1000);
+        game.lastTime = now;
+        const t = now / 1000;
+
+        const padSleep = pollGamepad(dt);
+        const keySleep = Boolean(game.keys["Space"] || game.keys["ShiftLeft"] || game.keys["ShiftRight"] || game.keys["KeyE"]);
+        const wantSleep = game.running && !game.paused && (keySleep || game.touchSleepHeld || padSleep);
+
+        if (game.running && !game.paused) {
+          // Mirar con teclado
+          const lookSpeed = 1.45 * dt;
+          if (game.keys["KeyA"] || game.keys["ArrowLeft"]) game.yaw += lookSpeed;
+          if (game.keys["KeyD"] || game.keys["ArrowRight"]) game.yaw -= lookSpeed;
+          if (game.keys["KeyW"] || game.keys["ArrowUp"]) game.pitch = Math.min(0.32, game.pitch + lookSpeed * 0.6);
+          if (game.keys["KeyS"] || game.keys["ArrowDown"]) game.pitch = Math.max(-0.35, game.pitch - lookSpeed * 0.6);
+
+          const sleepSpeed = 3.2 + lv("breathing") * 0.8;
+          game.sleepBlend += (wantSleep ? 1 : -1) * sleepSpeed * dt;
+          game.sleepBlend = Math.max(0, Math.min(1, game.sleepBlend));
+          game.isSleeping = game.sleepBlend > 0.68;
+
+          // Máquina de estados de la madre
+          if (game.phase === "patrol") {
+            game.phaseTimer -= dt;
+            game.motherPos = Math.max(0, game.motherPos - dt * 0.35);
+            game.doorOpenAmt = Math.max(0, game.doorOpenAmt - dt * 1.4);
+            game.stepAccum += dt;
+            if (game.stepAccum > 1.35) {
+              game.stepAccum = 0;
+              AudioSys.playFootstep(-0.75, 0.25);
+            }
+            if (game.phaseTimer <= 0) {
+              game.phase = "approaching";
+              game.phaseTimer = Math.max(2.6, 5.2 - save.night * 0.25 + lv("latch") * 0.35);
+              showToast("Pasos acercándose a tu puerta...");
+            }
+          } else if (game.phase === "approaching") {
+            game.motherPos = Math.min(1, game.motherPos + dt / Math.max(2.2, game.phaseTimer));
+            game.stepAccum += dt;
+            const interval = Math.max(0.38, 0.92 - game.motherPos * 0.5);
+            if (game.stepAccum >= interval) {
+              game.stepAccum = 0;
+              const pan = -0.7 + game.motherPos * 1.05;
+              AudioSys.playFootstep(pan, 0.4 + game.motherPos * 0.6);
+            }
+            if (game.motherPos >= 1) {
+              game.phase = "checking";
+              game.phaseTimer = 2.1;
+              AudioSys.playDoorCreak(true);
+            }
+          } else if (game.phase === "checking") {
+            game.doorOpenAmt = Math.min(1, game.doorOpenAmt + dt * 2.4);
+            game.phaseTimer -= dt;
+            const stealthMargin = 0.65 - lv("blanket") * 0.04;
+            if (game.sleepBlend < stealthMargin) {
+              triggerJumpscare("Abriste los ojos o te moviste cuando ella revisó la puerta.");
+            } else if (game.phaseTimer <= 0) {
+              game.phase = "leaving";
+              game.phaseTimer = 2.2;
+              AudioSys.playDoorCreak(false);
+              completeCheck();
+            }
+          } else if (game.phase === "leaving") {
+            game.doorOpenAmt = Math.max(0, game.doorOpenAmt - dt * 2.0);
+            game.motherPos = Math.max(0, game.motherPos - dt * 0.55);
+            game.phaseTimer -= dt;
+            if (game.phaseTimer <= 0) {
+              game.phase = "patrol";
+              game.patrolDuration = Math.max(5.0, 11.0 - save.night * 0.65 + lv("latch") * 0.8);
+              game.phaseTimer = game.patrolDuration;
+            }
+          }
+
+          // Nervios
+          const tension = Math.max(game.motherPos * 0.85, game.doorOpenAmt);
+          AudioSys.tickHeartbeat(dt, tension);
+          const drainRate = (game.isSleeping ? -4.5 : 3.2 * (1 + tension * 2.2)) * (1 - lv("nightlight") * 0.08 - lv("nerves") * 0.07);
+          game.sanity = Math.max(0, Math.min(100, game.sanity - drainRate * dt));
+          if (game.sanity <= 0) {
+            triggerJumpscare("Tus nervios cedieron en la oscuridad.");
+          }
+          updateHud();
+        }
+
+        // Párpados y viñeta
+        const lidPct = Math.round(game.sleepBlend * 48);
+        document.getElementById("eyelidTop").style.height = lidPct + "%";
+        document.getElementById("eyelidBottom").style.height = lidPct + "%";
+        document.getElementById("vignetteLayer").style.opacity = String(0.65 + game.sleepBlend * 0.35 + game.doorOpenAmt * 0.15);
+
+        // Render 3D o Fallback 2D
+        if (useThree && renderer && scene && camera) {
+          const bob = game.isSleeping ? Math.sin(t * 1.7) * 0.03 : Math.sin(t * 2.5) * 0.015;
+          camera.position.x = -1.3 + game.sleepBlend * 0.15;
+          camera.position.y = 1.45 - game.sleepBlend * 0.62 + bob;
+          camera.position.z = 2.2 - game.sleepBlend * 0.45;
+          camera.rotation.order = "YXZ";
+          camera.rotation.y = game.yaw;
+          camera.rotation.x = game.pitch - game.sleepBlend * 0.18;
+
+          blanketMesh.position.y = 0.68 + game.sleepBlend * 0.24;
+          doorPivot.rotation.y = -game.doorOpenAmt * 1.25;
+          doorLight.intensity = 0.35 + game.doorOpenAmt * 4.2 + Math.sin(t * 19) * 0.25 * game.doorOpenAmt;
+          veladoraLight.intensity = 1.45 + Math.sin(t * 8.5) * 0.28;
+
+          motherGroup.position.z = -14.5 + game.motherPos * 10.6;
+          motherGroup.position.y = Math.abs(Math.sin(t * 6.5)) * 0.07 * (game.phase === "approaching" ? 1 : 0.2);
+          motherGroup.visible = game.motherPos > 0.05 || game.doorOpenAmt > 0.05;
+
+          renderer.render(scene, camera);
+        } else if (!fallbackCanvas.classList.contains("hidden")) {
+          const ctx = fallbackCanvas.getContext("2d");
+          const w = fallbackCanvas.width = window.innerWidth;
+          const h = fallbackCanvas.height = window.innerHeight;
+          ctx.fillStyle = "#080a12";
+          ctx.fillRect(0, 0, w, h);
+          // Puerta y pasillo esquemáticos
+          const doorW = 140 + game.doorOpenAmt * 120;
+          ctx.fillStyle = `rgba(255, 180, 100, ${0.08 + game.doorOpenAmt * 0.55})`;
+          ctx.fillRect(w * 0.5 - doorW * 0.5, h * 0.2, doorW, h * 0.6);
+          if (game.motherPos > 0.2) {
+            const r = 20 + game.motherPos * 75;
+            ctx.fillStyle = "#e5e1ea";
+            ctx.beginPath();
+            ctx.arc(w * 0.5, h * 0.5, r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        requestAnimationFrame(loop);
+      }
+
+      // Inicialización
+      init3D();
+      bindInputs();
+      syncSettingsUI();
+      updateHud();
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>

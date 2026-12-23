@@ -1,0 +1,119 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Cinzel", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100dvh;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #05060b;
+    color: #f1ece6;
+    font-family: var(--font-sans);
+    touch-action: none;
+    overscroll-behavior: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes jumpscareShake {
+  0% { transform: translate(-12px, 8px) scale(1.07) rotate(-1.5deg); }
+  20% { transform: translate(14px, -10px) scale(1.13) rotate(1.8deg); }
+  40% { transform: translate(-11px, -8px) scale(1.05) rotate(-1.2deg); }
+  60% { transform: translate(12px, 11px) scale(1.15) rotate(1.5deg); }
+  80% { transform: translate(-8px, 6px) scale(1.08) rotate(-0.8deg); }
+  100% { transform: translate(0, 0) scale(1.1) rotate(0deg); }
+}
+
+.jumpscare-shake {
+  animation: jumpscareShake 0.085s infinite;
+}
+
+@keyframes flashFade {
+  0% { opacity: 0.92; }
+  100% { opacity: 0; }
+}
+
+.flash-fade {
+  animation: flashFade 0.5s ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jumpscare-shake {
+    animation: none;
+  }
+  .flash-fade {
+    animation: none;
+    opacity: 0.12 !important;
+  }
+}
+
+@media (orientation: portrait) and (max-width: 780px) {
+  .portrait-rotate-notice {
+    display: flex;
+  }
+}
+
+@media not all and ((orientation: portrait) and (max-width: 780px)) {
+  .portrait-rotate-notice {
+    display: none;
+  }
+}
+
+/* Range slider styling */
+input[type="range"].horror-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  background: rgba(241, 236, 230, 0.16);
+  border-radius: 999px;
+  outline: none;
+}
+input[type="range"].horror-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #e09f3e;
+  cursor: pointer;
+  border: 2px solid #0b0c12;
+}
+input[type="range"].horror-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #e09f3e;
+  cursor: pointer;
+  border: 2px solid #0b0c12;
+}
+
+/* Custom subtle scrollbars for modals */
+.subtle-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+.subtle-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.subtle-scroll::-webkit-scrollbar-thumb {
+  background: rgba(241, 236, 230, 0.18);
+  border-radius: 999px;
+}

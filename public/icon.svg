@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="46%" r="62%">
+      <stop offset="0%" stop-color="#1d131a" />
+      <stop offset="60%" stop-color="#090a11" />
+      <stop offset="100%" stop-color="#040407" />
+    </radialGradient>
+    <radialGradient id="glow" cx="50%" cy="56%" r="36%">
+      <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.45" />
+      <stop offset="55%" stop-color="#9b2226" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)" />
+  <rect width="512" height="512" fill="url(#glow)" />
+  <!-- Recessed doorway silhouette -->
+  <rect x="166" y="88" width="180" height="336" rx="6" fill="#0d0e16" stroke="#2c2426" stroke-width="6" />
+  <polygon points="172,94 282,110 282,406 172,418" fill="#181216" />
+  <!-- Warm crack of light under doorway -->
+  <rect x="172" y="408" width="168" height="12" fill="#e09f3e" opacity="0.65" />
+  <!-- Watching face & long dark hair emerging from crack -->
+  <ellipse cx="294" cy="242" rx="44" ry="56" fill="#dcd5d0" />
+  <path d="M242 212 C242 152, 344 152, 344 220 L344 360 C328 338, 326 270, 326 244 C312 198, 274 198, 260 242 C258 272, 256 334, 240 364 Z" fill="#050508" />
+  <!-- Sunken eyes with tiny ember catchlight -->
+  <ellipse cx="277" cy="236" rx="10" ry="6.5" fill="#120407" />
+  <ellipse cx="311" cy="236" rx="10" ry="6.5" fill="#120407" />
+  <circle cx="277" cy="236" r="2.6" fill="#dc2626" />
+  <circle cx="311" cy="236" r="2.6" fill="#dc2626" />
+  <!-- Small veladora candle flame at bottom left -->
+  <rect x="112" y="346" width="44" height="68" rx="6" fill="#1e1b18" stroke="#44382d" stroke-width="3" />
+  <path d="M134 300 C145 316, 148 334, 134 342 C120 334, 123 316, 134 300 Z" fill="#f59e0b" />
+  <path d="M134 316 C139 324, 140 334, 134 338 C128 334, 129 324, 134 316 Z" fill="#fef3c7" />
+</svg>

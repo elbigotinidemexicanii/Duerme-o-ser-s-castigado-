@@ -1,0 +1,6 @@
+{
+  "name": "Duerme o te castigará",
+  "description": "Juego de terror 3D en primera persona con audio espacial HRTF, iluminación dinámica en tiempo real, controles para gamepad, táctil, teclado y ratón, y modo horizontal optimizado para Android.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
